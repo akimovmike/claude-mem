@@ -11,6 +11,7 @@ import {
 } from './process-registry.js';
 import { runShutdownCascade } from './shutdown.js';
 import { startHealthChecker, stopHealthChecker } from './health-checker.js';
+import { reapOrphanedChromaMcp } from './orphan-reaper.js';
 
 const DATA_DIR = path.join(homedir(), '.claude-mem');
 const PID_FILE = path.join(DATA_DIR, 'worker.pid');
@@ -42,6 +43,13 @@ class Supervisor {
     if (pidStatus === 'alive') {
       throw new Error('Worker already running');
     }
+
+    // Reap any chroma-mcp processes orphaned by a prior worker that died via
+    // SIGKILL (where the registry-based shutdown cascade never ran). Must
+    // happen before the new worker spawns its own chroma instance, otherwise
+    // the orphan keeps running forever — registerProcess() would just
+    // overwrite the registry entry and the orphan becomes unmanaged.
+    reapOrphanedChromaMcp();
 
     this.started = true;
 
